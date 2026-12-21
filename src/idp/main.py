@@ -1,13 +1,17 @@
 import os
+import sqlite3
 from io import BytesIO
+from typing import Any, Literal
 
 import pymupdf
 import pytesseract
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from pydantic import BaseModel, Field
 from PIL import Image, UnidentifiedImageError
 
 from idp.classifier.predict import load_model, predict_pil_image
 from idp.extraction import extract_structured_fields
+from idp import review_queue
 
 
 # --------------------------------------------------
@@ -77,6 +81,76 @@ def health_check():
         "status": "healthy",
         "service": "idp-api",
     }
+
+
+
+
+class ReviewDecision(BaseModel):
+    status: Literal["approved", "rejected"]
+    reviewer_notes: str | None = Field(default=None, max_length=2000)
+    corrected_fields: dict[str, Any] | None = None
+
+
+def _review_store_unavailable(exc: Exception) -> HTTPException:
+    return HTTPException(
+        status_code=503,
+        detail="The human-review queue is temporarily unavailable.",
+    )
+
+
+# --------------------------------------------------
+# Human-review queue
+# --------------------------------------------------
+
+@app.get("/reviews/pending")
+def list_pending_reviews(limit: int = Query(default=100, ge=1, le=500)):
+    try:
+        items = review_queue.list_pending_reviews(limit=limit)
+    except (sqlite3.Error, OSError) as exc:
+        raise _review_store_unavailable(exc) from exc
+
+    return {"count": len(items), "items": items}
+
+
+@app.get("/reviews/{review_id}")
+def get_review(review_id: int):
+    try:
+        item = review_queue.get_review(review_id)
+    except (sqlite3.Error, OSError) as exc:
+        raise _review_store_unavailable(exc) from exc
+
+    if item is None:
+        raise HTTPException(status_code=404, detail="Review item not found.")
+    return item
+
+
+@app.patch("/reviews/{review_id}")
+def resolve_review(review_id: int, decision: ReviewDecision):
+    try:
+        existing = review_queue.get_review(review_id)
+        if existing is None:
+            raise HTTPException(status_code=404, detail="Review item not found.")
+        if existing["status"] != "pending":
+            raise HTTPException(
+                status_code=409,
+                detail="Review item has already been resolved.",
+            )
+
+        updated = review_queue.resolve_review(
+            review_id,
+            status=decision.status,
+            reviewer_notes=decision.reviewer_notes,
+            corrected_fields=decision.corrected_fields,
+        )
+    except (sqlite3.Error, OSError) as exc:
+        raise _review_store_unavailable(exc) from exc
+
+    if updated is None:
+        raise HTTPException(
+            status_code=409,
+            detail="Review item has already been resolved.",
+        )
+    return updated
 
 
 # --------------------------------------------------
@@ -264,6 +338,22 @@ async def extract_document(file: UploadFile = File(...)):
     review_reasons.extend(extraction_validation["issues"])
 
     needs_human_review = bool(review_reasons)
+    review_id = None
+
+    if needs_human_review:
+        try:
+            review_item = review_queue.create_review(
+                filename=file.filename,
+                document_type=document_type,
+                predicted_document_class=classification["predicted_document_class"],
+                classification_confidence=confidence,
+                review_reasons=review_reasons,
+                extraction=structured_extraction["fields"],
+                validation=extraction_validation,
+            )
+            review_id = review_item["id"]
+        except (sqlite3.Error, OSError) as exc:
+            raise _review_store_unavailable(exc) from exc
 
     return {
         "filename": file.filename,
@@ -276,6 +366,7 @@ async def extract_document(file: UploadFile = File(...)):
         "needs_human_review": needs_human_review,
         "review_reason": "; ".join(review_reasons) if review_reasons else None,
         "review_reasons": review_reasons,
+        "review_id": review_id,
         "page_count": page_count,
         "extracted_text": extracted_text,
         "character_count": len(extracted_text),
