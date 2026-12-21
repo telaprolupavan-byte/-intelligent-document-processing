@@ -7,6 +7,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from PIL import Image, UnidentifiedImageError
 
 from idp.classifier.predict import load_model, predict_pil_image
+from idp.extraction import extract_structured_fields
 
 
 # --------------------------------------------------
@@ -254,7 +255,15 @@ async def extract_document(file: UploadFile = File(...)):
         page_count = 1
 
     confidence = classification["confidence"]
-    needs_human_review = confidence < CLASSIFICATION_REVIEW_THRESHOLD
+    structured_extraction = extract_structured_fields(extracted_text)
+    extraction_validation = structured_extraction["validation"]
+
+    review_reasons = []
+    if confidence < CLASSIFICATION_REVIEW_THRESHOLD:
+        review_reasons.append("Low classification confidence")
+    review_reasons.extend(extraction_validation["issues"])
+
+    needs_human_review = bool(review_reasons)
 
     return {
         "filename": file.filename,
@@ -262,10 +271,11 @@ async def extract_document(file: UploadFile = File(...)):
         "predicted_document_class": classification["predicted_document_class"],
         "classification_confidence": confidence,
         "classification_probabilities": classification["probabilities"],
+        "extraction": structured_extraction["fields"],
+        "validation": extraction_validation,
         "needs_human_review": needs_human_review,
-        "review_reason": (
-            "Low classification confidence" if needs_human_review else None
-        ),
+        "review_reason": "; ".join(review_reasons) if review_reasons else None,
+        "review_reasons": review_reasons,
         "page_count": page_count,
         "extracted_text": extracted_text,
         "character_count": len(extracted_text),
