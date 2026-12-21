@@ -1,9 +1,21 @@
 .venv/
 __pycache__/
 .pytest_cache/
-*.pyc
+*.py[cod]
 .env
+.env.*
+!.env.example
 .DS_Store
+.pytest_cache/
+.coverage
+htmlcov/
 
+# Training data is stored locally and is not committed.
 data/*
 !data/samples/.gitkeep
+
+# Model checkpoints are generated locally; use a model registry or
+# controlled artifact storage for distribution.
+artifacts/*.pth
+artifacts/*.pt
+!artifacts/.gitkeep
