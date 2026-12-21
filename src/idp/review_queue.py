@@ -1,11 +1,16 @@
 import json
+import os
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 
-DB_PATH = Path("artifacts/idp_reviews.sqlite3")
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_DB_PATH = PROJECT_ROOT / "artifacts" / "idp_reviews.sqlite3"
+DB_PATH = Path(
+    os.getenv("IDP_REVIEW_DB_PATH", str(DEFAULT_DB_PATH))
+).expanduser()
 
 
 def _connect() -> sqlite3.Connection:
