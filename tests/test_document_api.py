@@ -210,6 +210,7 @@ def test_missing_required_fields_trigger_human_review(monkeypatch):
     assert data["needs_human_review"] is True
     assert data["validation"]["is_valid"] is False
     assert data["validation"]["missing_fields"] == [
+        "vendor_name",
         "document_number",
         "document_date",
         "total",
