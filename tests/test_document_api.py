@@ -353,3 +353,29 @@ def test_pdf_over_page_limit_is_rejected_before_classifier(monkeypatch):
     assert response.json()["detail"] == (
         f"PDFs are limited to {main.MAX_PDF_PAGES} pages."
     )
+
+
+def test_encrypted_pdf_is_rejected_before_classifier(monkeypatch):
+    document = pymupdf.open()
+    document.new_page()
+    pdf_bytes = document.tobytes(
+        encryption=pymupdf.PDF_ENCRYPT_AES_256,
+        owner_pw="owner-password",
+        user_pw="user-password",
+    )
+    document.close()
+
+    def classifier_must_not_run(file_bytes):
+        pytest.fail("Classifier should not run for a password-protected PDF.")
+
+    monkeypatch.setattr(main, "classify_pdf_first_page", classifier_must_not_run)
+
+    response = client.post(
+        "/documents/extract",
+        files={"file": ("encrypted.pdf", pdf_bytes, "application/pdf")},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == (
+        "Password-protected PDFs are not supported."
+    )
