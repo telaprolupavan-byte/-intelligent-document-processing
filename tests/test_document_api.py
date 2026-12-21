@@ -27,6 +27,17 @@ def classification_result(confidence, document_class="invoice"):
     }
 
 
+SAMPLE_INVOICE_TEXT = """ACME Office Supplies
+INVOICE
+Invoice Number: INV-2026-0042
+Invoice Date: 12/01/2026
+Due Date: 12/31/2026
+Subtotal: $100.00
+Tax: $8.25
+Total: $108.25
+"""
+
+
 def stub_pdf_pipeline(monkeypatch, confidence):
     monkeypatch.setattr(
         main,
@@ -36,7 +47,7 @@ def stub_pdf_pipeline(monkeypatch, confidence):
     monkeypatch.setattr(
         main,
         "extract_pdf_text",
-        lambda file_bytes: ("Sample invoice text", 1),
+        lambda file_bytes: (SAMPLE_INVOICE_TEXT, 1),
     )
 
 
@@ -77,8 +88,17 @@ def test_pdf_response_contains_extraction_and_classification_fields(monkeypatch)
     assert data["predicted_document_class"] == "invoice"
     assert data["classification_confidence"] == 0.95
     assert data["page_count"] == 1
-    assert data["extracted_text"] == "Sample invoice text"
-    assert data["character_count"] == len("Sample invoice text")
+    assert data["extracted_text"] == SAMPLE_INVOICE_TEXT
+    assert data["character_count"] == len(SAMPLE_INVOICE_TEXT)
+    assert data["extraction"]["vendor_name"] == "ACME Office Supplies"
+    assert data["extraction"]["document_number"] == "INV-2026-0042"
+    assert data["extraction"]["document_date"] == "2026-12-01"
+    assert data["extraction"]["due_date"] == "2026-12-31"
+    assert data["extraction"]["subtotal"] == 100.0
+    assert data["extraction"]["tax"] == 8.25
+    assert data["extraction"]["total"] == 108.25
+    assert data["extraction"]["currency"] == "USD"
+    assert data["validation"]["is_valid"] is True
 
 
 def test_empty_file_returns_400():
@@ -132,7 +152,7 @@ def test_png_upload_uses_classifier_and_image_ocr(monkeypatch):
     monkeypatch.setattr(
         main,
         "extract_image_text",
-        lambda file_bytes: "Invoice number 123",
+        lambda file_bytes: SAMPLE_INVOICE_TEXT,
     )
 
     response = client.post(
@@ -145,9 +165,10 @@ def test_png_upload_uses_classifier_and_image_ocr(monkeypatch):
     assert data["document_type"] == "image"
     assert data["predicted_document_class"] == "invoice"
     assert data["classification_confidence"] == 0.93
-    assert data["extracted_text"] == "Invoice number 123"
+    assert data["extracted_text"] == SAMPLE_INVOICE_TEXT
     assert data["page_count"] == 1
     assert data["needs_human_review"] is False
+    assert data["validation"]["is_valid"] is True
 
 
 def test_missing_classifier_checkpoint_returns_503(monkeypatch):
@@ -168,3 +189,52 @@ def test_missing_classifier_checkpoint_returns_503(monkeypatch):
         "Classifier checkpoint is unavailable. Configure "
         "IDP_CLASSIFIER_CHECKPOINT or train the classifier first."
     )
+
+
+def test_missing_required_fields_trigger_human_review(monkeypatch):
+    monkeypatch.setattr(
+        main,
+        "classify_pdf_first_page",
+        lambda file_bytes: classification_result(0.99),
+    )
+    monkeypatch.setattr(
+        main,
+        "extract_pdf_text",
+        lambda file_bytes: ("ACME Office Supplies\\nINVOICE", 1),
+    )
+
+    response = client.post("/documents/extract", files=make_pdf_upload())
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["needs_human_review"] is True
+    assert data["validation"]["is_valid"] is False
+    assert data["validation"]["missing_fields"] == [
+        "document_number",
+        "document_date",
+        "total",
+    ]
+    assert "Missing required fields" in data["review_reason"]
+
+
+def test_invalid_total_calculation_triggers_human_review(monkeypatch):
+    inconsistent_invoice = SAMPLE_INVOICE_TEXT.replace(
+        "Total: $108.25", "Total: $118.25"
+    )
+    monkeypatch.setattr(
+        main,
+        "classify_pdf_first_page",
+        lambda file_bytes: classification_result(0.99),
+    )
+    monkeypatch.setattr(
+        main,
+        "extract_pdf_text",
+        lambda file_bytes: (inconsistent_invoice, 1),
+    )
+
+    response = client.post("/documents/extract", files=make_pdf_upload())
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["needs_human_review"] is True
+    assert "Subtotal plus tax does not match total." in data["review_reasons"]
