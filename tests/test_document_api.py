@@ -10,6 +10,15 @@ from idp import main
 client = TestClient(main.app)
 
 
+@pytest.fixture(autouse=True)
+def isolate_review_database(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        main.review_queue,
+        "DB_PATH",
+        tmp_path / "reviews.sqlite3",
+    )
+
+
 def make_pdf_upload():
     return {"file": ("sample.pdf", b"%PDF-test", "application/pdf")}
 
@@ -238,3 +247,66 @@ def test_invalid_total_calculation_triggers_human_review(monkeypatch):
     data = response.json()
     assert data["needs_human_review"] is True
     assert "Subtotal plus tax does not match total." in data["review_reasons"]
+
+
+def test_flagged_document_is_persisted_and_can_be_approved(monkeypatch):
+    stub_pdf_pipeline(monkeypatch, 0.70)
+
+    response = client.post("/documents/extract", files=make_pdf_upload())
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["needs_human_review"] is True
+    assert isinstance(data["review_id"], int)
+
+    pending_response = client.get("/reviews/pending")
+    assert pending_response.status_code == 200
+    pending = pending_response.json()
+    assert pending["count"] == 1
+    assert pending["items"][0]["id"] == data["review_id"]
+    assert pending["items"][0]["status"] == "pending"
+    assert "extracted_text" not in pending["items"][0]
+
+    detail_response = client.get(f"/reviews/{data['review_id']}")
+    assert detail_response.status_code == 200
+    assert detail_response.json()["extraction"]["total"] == 108.25
+
+    decision_response = client.patch(
+        f"/reviews/{data['review_id']}",
+        json={
+            "status": "approved",
+            "reviewer_notes": "Verified against the source document.",
+            "corrected_fields": {"total": 108.25},
+        },
+    )
+    assert decision_response.status_code == 200
+    reviewed = decision_response.json()
+    assert reviewed["status"] == "approved"
+    assert reviewed["reviewer_notes"] == "Verified against the source document."
+    assert reviewed["corrected_fields"] == {"total": 108.25}
+    assert reviewed["reviewed_at"] is not None
+
+    assert client.get("/reviews/pending").json()["count"] == 0
+
+    second_decision = client.patch(
+        f"/reviews/{data['review_id']}",
+        json={"status": "rejected"},
+    )
+    assert second_decision.status_code == 409
+
+
+def test_review_queue_returns_404_for_unknown_item():
+    response = client.get("/reviews/999999")
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Review item not found."
+
+
+def test_auto_processed_document_is_not_added_to_review_queue(monkeypatch):
+    stub_pdf_pipeline(monkeypatch, 0.99)
+
+    response = client.post("/documents/extract", files=make_pdf_upload())
+
+    assert response.status_code == 200
+    assert response.json()["needs_human_review"] is False
+    assert response.json()["review_id"] is None
+    assert client.get("/reviews/pending").json()["count"] == 0
