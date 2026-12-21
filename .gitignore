@@ -18,4 +18,6 @@ data/*
 # controlled artifact storage for distribution.
 artifacts/*.pth
 artifacts/*.pt
+artifacts/*.sqlite3
+artifacts/*.db
 !artifacts/.gitkeep
