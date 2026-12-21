@@ -1,8 +1,18 @@
-fastapi
-uvicorn[standard]
-python-multipart
-pytesseract
-Pillow
-PyMuPDF
-pytest
-httpx
+# PyTorch classifier stack (compatible versions)
+numpy==1.26.4
+scipy==1.13.1
+torch==2.2.2
+torchvision==0.17.2
+scikit-learn==1.5.2
+
+# API and document processing
+fastapi>=0.110,<1.0
+uvicorn[standard]>=0.27,<1.0
+python-multipart>=0.0.9
+pytesseract>=0.3.10,<1.0
+Pillow>=10.0,<12.0
+PyMuPDF>=1.24,<2.0
+
+# Testing
+pytest>=8.0,<9.0
+httpx>=0.27,<1.0
