@@ -6,8 +6,8 @@ from typing import Any, Literal
 import pymupdf
 import pytesseract
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
-from pydantic import BaseModel, Field
 from PIL import Image, UnidentifiedImageError
+from pydantic import BaseModel, Field
 
 from idp.classifier.predict import load_model, predict_pil_image
 from idp.extraction import extract_structured_fields
@@ -91,7 +91,7 @@ class ReviewDecision(BaseModel):
     corrected_fields: dict[str, Any] | None = None
 
 
-def _review_store_unavailable(exc: Exception) -> HTTPException:
+def _review_store_unavailable() -> HTTPException:
     return HTTPException(
         status_code=503,
         detail="The human-review queue is temporarily unavailable.",
@@ -107,7 +107,7 @@ def list_pending_reviews(limit: int = Query(default=100, ge=1, le=500)):
     try:
         items = review_queue.list_pending_reviews(limit=limit)
     except (sqlite3.Error, OSError) as exc:
-        raise _review_store_unavailable(exc) from exc
+        raise _review_store_unavailable() from exc
 
     return {"count": len(items), "items": items}
 
@@ -117,7 +117,7 @@ def get_review(review_id: int):
     try:
         item = review_queue.get_review(review_id)
     except (sqlite3.Error, OSError) as exc:
-        raise _review_store_unavailable(exc) from exc
+        raise _review_store_unavailable() from exc
 
     if item is None:
         raise HTTPException(status_code=404, detail="Review item not found.")
@@ -143,7 +143,7 @@ def resolve_review(review_id: int, decision: ReviewDecision):
             corrected_fields=decision.corrected_fields,
         )
     except (sqlite3.Error, OSError) as exc:
-        raise _review_store_unavailable(exc) from exc
+        raise _review_store_unavailable() from exc
 
     if updated is None:
         raise HTTPException(
@@ -386,7 +386,7 @@ async def extract_document(file: UploadFile = File(...)):
             )
             review_id = review_item["id"]
         except (sqlite3.Error, OSError) as exc:
-            raise _review_store_unavailable(exc) from exc
+            raise _review_store_unavailable() from exc
 
     return {
         "filename": file.filename,
