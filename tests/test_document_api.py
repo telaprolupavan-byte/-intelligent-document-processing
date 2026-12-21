@@ -40,7 +40,11 @@ def stub_pdf_pipeline(monkeypatch, confidence):
     )
 
 
-def test_health_check_does_not_load_classifier():
+def test_health_check_does_not_load_classifier(monkeypatch):
+    def fail_if_model_loads():
+        raise AssertionError("The health endpoint must not load the classifier.")
+
+    monkeypatch.setattr(main, "load_model", fail_if_model_loads)
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json() == {"status": "healthy", "service": "idp-api"}
