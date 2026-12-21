@@ -137,6 +137,7 @@ def extract_structured_fields(text: str) -> dict[str, Any]:
             r"grand\s+total",
             r"invoice\s+total",
             r"total\s+amount",
+            r"total\s+due",
             r"amount\s+due",
             r"balance\s+due",
             r"total",
@@ -167,7 +168,7 @@ def extract_structured_fields(text: str) -> dict[str, Any]:
         "currency": currency,
     }
 
-    required_fields = ("document_number", "document_date", "total")
+    required_fields = ("vendor_name", "document_number", "document_date", "total")
     missing_fields = [name for name in required_fields if fields[name] is None]
     issues: list[str] = []
 
@@ -193,7 +194,7 @@ def extract_structured_fields(text: str) -> dict[str, Any]:
     if len(explicit_currencies) > 1:
         issues.append("Currency markers are inconsistent across monetary fields.")
 
-    if document_date and due_date and due_date < document_date:
+    if (\n        document_date_valid\n        and due_date_valid\n        and document_date\n        and due_date\n        and due_date < document_date\n    ):
         issues.append("Due date is earlier than the document date.")
 
     if missing_fields:
