@@ -21,7 +21,11 @@ def isolate_review_database(tmp_path, monkeypatch):
 
 
 def make_pdf_upload():
-    return {"file": ("sample.pdf", b"%PDF-test", "application/pdf")}
+    document = pymupdf.open()
+    document.new_page()
+    pdf_bytes = document.tobytes()
+    document.close()
+    return {"file": ("sample.pdf", pdf_bytes, "application/pdf")}
 
 
 def classification_result(confidence, document_class="invoice"):
