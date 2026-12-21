@@ -194,7 +194,13 @@ def extract_structured_fields(text: str) -> dict[str, Any]:
     if len(explicit_currencies) > 1:
         issues.append("Currency markers are inconsistent across monetary fields.")
 
-    if (\n        document_date_valid\n        and due_date_valid\n        and document_date\n        and due_date\n        and due_date < document_date\n    ):
+    if (
+        document_date_valid
+        and due_date_valid
+        and document_date
+        and due_date
+        and due_date < document_date
+    ):
         issues.append("Due date is earlier than the document date.")
 
     if missing_fields:
