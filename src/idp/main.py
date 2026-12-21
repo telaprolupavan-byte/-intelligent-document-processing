@@ -194,8 +194,40 @@ def extract_image_text(file_bytes: bytes) -> str:
 
 
 # --------------------------------------------------
-# PDF classification and OCR
+# PDF validation, classification, and OCR
 # --------------------------------------------------
+
+def validate_pdf(file_bytes: bytes) -> int:
+    """Reject unsupported PDFs before loading the classifier or running OCR."""
+    try:
+        with pymupdf.open(stream=file_bytes, filetype="pdf") as document:
+            if document.is_encrypted:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Password-protected PDFs are not supported.",
+                )
+
+            page_count = len(document)
+            if page_count == 0:
+                raise HTTPException(
+                    status_code=400,
+                    detail="The PDF contains no pages.",
+                )
+
+            if page_count > MAX_PDF_PAGES:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"PDFs are limited to {MAX_PDF_PAGES} pages.",
+                )
+
+            return page_count
+
+    except pymupdf.FileDataError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail="The uploaded PDF is invalid or corrupted.",
+        ) from exc
+
 
 def classify_pdf_first_page(file_bytes: bytes) -> dict:
     try:
@@ -298,6 +330,7 @@ async def extract_document(file: UploadFile = File(...)):
 
     if file_bytes.startswith(b"%PDF-"):
         document_type = "pdf"
+        validate_pdf(file_bytes)
         classification = classify_pdf_first_page(file_bytes)
         extracted_text, page_count = extract_pdf_text(file_bytes)
 
