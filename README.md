@@ -62,7 +62,11 @@ sudo apt-get update
 sudo apt-get install -y tesseract-ocr
 ```
 
-Tesseract is an operating-system dependency and is not installed by pip. It is normally discovered through `PATH`. Set `TESSERACT_CMD` if it is installed in a non-standard location.
+Tesseract is an operating-system dependency and is not installed by pip. It is normally discovered through `PATH`. Set `TESSERACT_CMD` if it is installed in a non-standard location. For example, on a MacPorts installation:
+
+```bash
+export TESSERACT_CMD=/opt/local/bin/tesseract
+```
 
 ## Setup
 
