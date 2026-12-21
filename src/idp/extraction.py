@@ -4,7 +4,6 @@ from typing import Any
 
 
 _DATE_FORMATS = ("%Y-%m-%d", "%m/%d/%Y", "%m-%d-%Y", "%m/%d/%y")
-_CURRENCY_CODES = {"USD", "EUR", "GBP", "INR", "CAD", "AUD"}
 _CURRENCY_SYMBOLS = {"$": "USD", "€": "EUR", "£": "GBP"}
 
 
@@ -185,6 +184,17 @@ def extract_structured_fields(text: str) -> dict[str, Any]:
     if subtotal is not None and tax is not None and total is not None:
         if abs((subtotal + tax) - total) > 0.02:
             issues.append("Subtotal plus tax does not match total.")
+
+    explicit_currencies = {
+        value
+        for value in (subtotal_currency, tax_currency, total_currency)
+        if value is not None
+    }
+    if len(explicit_currencies) > 1:
+        issues.append("Currency markers are inconsistent across monetary fields.")
+
+    if document_date and due_date and due_date < document_date:
+        issues.append("Due date is earlier than the document date.")
 
     if missing_fields:
         issues.insert(0, "Missing required fields: " + ", ".join(missing_fields))
