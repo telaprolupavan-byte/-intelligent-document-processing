@@ -1,5 +1,6 @@
 from io import BytesIO
 
+import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -310,3 +311,41 @@ def test_auto_processed_document_is_not_added_to_review_queue(monkeypatch):
     assert response.json()["needs_human_review"] is False
     assert response.json()["review_id"] is None
     assert client.get("/reviews/pending").json()["count"] == 0
+
+
+def test_corrupted_pdf_is_rejected_before_classifier(monkeypatch):
+    def classifier_must_not_run(file_bytes):
+        pytest.fail("Classifier should not run for a corrupted PDF.")
+
+    monkeypatch.setattr(main, "classify_pdf_first_page", classifier_must_not_run)
+
+    response = client.post(
+        "/documents/extract",
+        files={"file": ("corrupted.pdf", b"%PDF-not-a-valid-pdf", "application/pdf")},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "The uploaded PDF is invalid or corrupted."
+
+
+def test_pdf_over_page_limit_is_rejected_before_classifier(monkeypatch):
+    document = pymupdf.open()
+    for _ in range(main.MAX_PDF_PAGES + 1):
+        document.new_page()
+    pdf_bytes = document.tobytes()
+    document.close()
+
+    def classifier_must_not_run(file_bytes):
+        pytest.fail("Classifier should not run for a PDF over the page limit.")
+
+    monkeypatch.setattr(main, "classify_pdf_first_page", classifier_must_not_run)
+
+    response = client.post(
+        "/documents/extract",
+        files={"file": ("too-many-pages.pdf", pdf_bytes, "application/pdf")},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == (
+        f"PDFs are limited to {main.MAX_PDF_PAGES} pages."
+    )
