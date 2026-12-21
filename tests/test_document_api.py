@@ -148,3 +148,23 @@ def test_png_upload_uses_classifier_and_image_ocr(monkeypatch):
     assert data["extracted_text"] == "Invoice number 123"
     assert data["page_count"] == 1
     assert data["needs_human_review"] is False
+
+
+def test_missing_classifier_checkpoint_returns_503(monkeypatch):
+    def missing_checkpoint():
+        raise FileNotFoundError("checkpoint missing")
+
+    image_buffer = BytesIO()
+    Image.new("RGB", (32, 32), color="white").save(image_buffer, format="PNG")
+    monkeypatch.setattr(main, "load_model", missing_checkpoint)
+
+    response = client.post(
+        "/documents/extract",
+        files={"file": ("invoice.png", image_buffer.getvalue(), "image/png")},
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == (
+        "Classifier checkpoint is unavailable. Configure "
+        "IDP_CLASSIFIER_CHECKPOINT or train the classifier first."
+    )
