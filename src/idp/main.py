@@ -51,7 +51,16 @@ def get_classifier():
     global classifier_model, classifier_class_names
 
     if classifier_model is None or classifier_class_names is None:
-        classifier_model, classifier_class_names = load_model()
+        try:
+            classifier_model, classifier_class_names = load_model()
+        except FileNotFoundError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    "Classifier checkpoint is unavailable. Configure "
+                    "IDP_CLASSIFIER_CHECKPOINT or train the classifier first."
+                ),
+            ) from exc
 
     return classifier_model, classifier_class_names
 
