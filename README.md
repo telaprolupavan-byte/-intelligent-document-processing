@@ -11,6 +11,7 @@ A FastAPI service that accepts PDF, PNG, and JPEG documents, classifies them as 
 - Deterministic baseline extraction of vendor, document number, dates, subtotal, tax, total, and currency from OCR text.
 - Validation of required fields, date order, monetary totals, and currency consistency.
 - Human-review reasons combining classifier confidence and extraction validation.
+- SQLite-backed review queue with pending-list, detail, approval, and rejection endpoints.
 - Health endpoint that does not require loading the model checkpoint.
 - Automated API tests.
 
@@ -38,7 +39,7 @@ Confidence review policy
 JSON response (class, probabilities, structured fields, validation, review flag)
 ```
 
-The PDF classifier currently classifies only the first page. OCR runs across every page. OCR text is passed through a deterministic, label-based parser. It extracts common fields when recognizable labels are present and returns null for fields it cannot identify. This is a baseline parser, not an LLM or a general-purpose document understanding model. The review decision is returned to the caller; this project does not yet persist review tasks or provide a human-review UI.
+The PDF classifier currently classifies only the first page. OCR runs across every page. OCR text is passed through a deterministic, label-based parser. It extracts common fields when recognizable labels are present and returns null for fields it cannot identify. This is a baseline parser, not an LLM or a general-purpose document understanding model. Documents requiring review are persisted to a local SQLite queue. The queue stores extracted fields and review metadata, but not the original document bytes or full OCR text.
 
 ## Requirements
 
@@ -115,6 +116,9 @@ Useful endpoints:
 - Health: `GET http://127.0.0.1:8000/health`
 - Interactive API docs: `http://127.0.0.1:8000/docs`
 - Extraction: `POST http://127.0.0.1:8000/documents/extract` using multipart form field `file`.
+- Pending reviews: `GET http://127.0.0.1:8000/reviews/pending`.
+- Review detail: `GET http://127.0.0.1:8000/reviews/{review_id}`.
+- Resolve a review: `PATCH http://127.0.0.1:8000/reviews/{review_id}`.
 
 Example:
 
@@ -122,6 +126,23 @@ Example:
 curl -X POST "http://127.0.0.1:8000/documents/extract" \
   -F "file=@/path/to/invoice.pdf"
 ```
+
+
+Example review decision:
+
+```bash
+curl -X PATCH "http://127.0.0.1:8000/reviews/1" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "status": "approved",
+    "reviewer_notes": "Verified against the source document.",
+    "corrected_fields": {"total": 108.25}
+  }'
+```
+
+The status must be `approved` or `rejected`. Corrections and reviewer notes are stored with the review record. The pending queue is available through `GET /reviews/pending`; resolved reviews remain retrievable through `GET /reviews/{review_id}`.
+
+The SQLite database defaults to `artifacts/idp_reviews.sqlite3`. Override its location with `IDP_REVIEW_DB_PATH`. The database is excluded from Git. Review records still contain business data (such as vendor names and amounts), so keep the database access-controlled and apply an appropriate retention policy. The review endpoints currently have no authentication or authorization and are intended for local development/demo use, not public deployment.
 
 ## Human-review policy
 
@@ -156,6 +177,6 @@ pytest -v
 
 - PDF classification uses only the first page; mixed-document or multi-document PDFs need page-level classification.
 - Structured extraction is deterministic and label-based; real-world OCR layout variation may require additional parsing rules or a model-based extraction component.
-- Low-confidence results are flagged but not stored in a review queue.
+- The review queue is a local SQLite implementation; multi-user production use needs authentication, authorization, concurrency/retention policies, and a shared database.
 - Confidence is not calibrated, and the synthetic dataset is small. Evaluate with diverse real documents before production use.
 - No authentication, authorization, durable storage, or production deployment configuration is included yet.
