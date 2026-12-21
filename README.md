@@ -33,10 +33,12 @@ FastAPI upload validation
              +--> Tesseract OCR
   |
   v
-Confidence review policy
+Confidence + field validation policy
+  |
+  +--> if flagged: SQLite review queue --> approve / reject / corrections
   |
   v
-JSON response (class, probabilities, structured fields, validation, review flag)
+JSON response (class, probabilities, structured fields, validation, review ID)
 ```
 
 The PDF classifier currently classifies only the first page. OCR runs across every page. OCR text is passed through a deterministic, label-based parser. It extracts common fields when recognizable labels are present and returns null for fields it cannot identify. This is a baseline parser, not an LLM or a general-purpose document understanding model. Documents requiring review are persisted to a local SQLite queue. The queue stores extracted fields and review metadata, but not the original document bytes or full OCR text.
