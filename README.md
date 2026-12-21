@@ -8,7 +8,9 @@ A FastAPI service that accepts PDF, PNG, and JPEG documents, classifies them as 
 - PDF first-page classification and OCR across all PDF pages.
 - PNG and JPEG classification and OCR.
 - Upload size and PDF page-count limits.
-- Confidence-based human-review flag in the API response.
+- Deterministic baseline extraction of vendor, document number, dates, subtotal, tax, total, and currency from OCR text.
+- Validation of required fields, date order, monetary totals, and currency consistency.
+- Human-review reasons combining classifier confidence and extraction validation.
 - Health endpoint that does not require loading the model checkpoint.
 - Automated API tests.
 
@@ -33,10 +35,10 @@ FastAPI upload validation
 Confidence review policy
   |
   v
-JSON response (class, probabilities, OCR text, review flag)
+JSON response (class, probabilities, structured fields, validation, review flag)
 ```
 
-The PDF classifier currently classifies only the first page. OCR runs across every page. The review decision is returned to the caller; this project does not yet persist review tasks or provide a human-review UI.
+The PDF classifier currently classifies only the first page. OCR runs across every page. OCR text is passed through a deterministic, label-based parser. It extracts common fields when recognizable labels are present and returns null for fields it cannot identify. This is a baseline parser, not an LLM or a general-purpose document understanding model. The review decision is returned to the caller; this project does not yet persist review tasks or provide a human-review UI.
 
 ## Requirements
 
@@ -132,7 +134,9 @@ The default threshold is 0.80. Documents with classification confidence strictly
 }
 ```
 
-A confidence equal to 0.80 does not trigger review. Configure the threshold with:
+A confidence equal to 0.80 does not trigger review. A document is also sent for review when required extracted fields (vendor, document number, document date, total) are missing, dates are invalid or out of order, the subtotal plus tax does not match the total, or explicit currency markers conflict. The API returns the extracted fields and validation issues so a downstream reviewer can understand why the document was flagged.
+
+Configure the classification threshold with:
 
 ```bash
 export IDP_CLASSIFICATION_REVIEW_THRESHOLD=0.85
@@ -151,7 +155,7 @@ pytest -v
 ## Current limitations
 
 - PDF classification uses only the first page; mixed-document or multi-document PDFs need page-level classification.
-- OCR output is raw text; field-level extraction and schema validation are not yet implemented.
+- Structured extraction is deterministic and label-based; real-world OCR layout variation may require additional parsing rules or a model-based extraction component.
 - Low-confidence results are flagged but not stored in a review queue.
 - Confidence is not calibrated, and the synthetic dataset is small. Evaluate with diverse real documents before production use.
 - No authentication, authorization, durable storage, or production deployment configuration is included yet.
