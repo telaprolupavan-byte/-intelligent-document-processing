@@ -200,7 +200,7 @@ def test_missing_required_fields_trigger_human_review(monkeypatch):
     monkeypatch.setattr(
         main,
         "extract_pdf_text",
-        lambda file_bytes: ("ACME Office Supplies\\nINVOICE", 1),
+        lambda file_bytes: ("ACME Office Supplies\nINVOICE", 1),
     )
 
     response = client.post("/documents/extract", files=make_pdf_upload())
@@ -210,7 +210,6 @@ def test_missing_required_fields_trigger_human_review(monkeypatch):
     assert data["needs_human_review"] is True
     assert data["validation"]["is_valid"] is False
     assert data["validation"]["missing_fields"] == [
-        "vendor_name",
         "document_number",
         "document_date",
         "total",
